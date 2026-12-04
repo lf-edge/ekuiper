@@ -76,6 +76,11 @@ func TestFormatTime(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, tt.want, got)
 	}
+
+	// hh is the 12-hour clock: 14:05 is 02:05 PM, not 14:05 PM
+	got, err := FormatTime(time.Date(2020, time.January, 16, 14, 5, 0, 0, time.UTC), "hh:mm a")
+	assert.NoError(t, err)
+	assert.Equal(t, "02:05 PM", got)
 }
 
 func TestParseTime(t *testing.T) {
