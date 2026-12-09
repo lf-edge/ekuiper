@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eclipse/paho.golang/packets"
 	"github.com/eclipse/paho.golang/paho"
 	storefile "github.com/eclipse/paho.golang/paho/store/file"
 	"github.com/lf-edge/ekuiper/contract/v2/api"
@@ -177,4 +178,28 @@ func TestV5ResubscribeSameTopic(t *testing.T) {
 	}
 	require.NoError(t, c.Unsubscribe(ctx, "resub"))
 	c.Disconnect(ctx)
+}
+
+func TestDollarTopicRouting(t *testing.T) {
+	c := &Client{router: paho.NewStandardRouter()}
+	ctx := mockContext.NewMockContext("rule", "source")
+	var delivered []string
+	for _, filter := range []string{"#", "+/value", "$test/value", "$test/+", "$share/group/#", "$share/group/+/value", "$share/group/$test/#"} {
+		c.registerHandler(ctx, filter, func(api.StreamContext, any) {
+			delivered = append(delivered, filter)
+		})
+	}
+	for _, tc := range []struct {
+		topic string
+		want  []string
+	}{
+		{"$test/value", []string{"$test/value", "$test/+", "$share/group/$test/#"}},
+		{"sensor/value", []string{"#", "+/value", "$share/group/#", "$share/group/+/value"}},
+	} {
+		t.Run(tc.topic, func(t *testing.T) {
+			delivered = nil
+			c.router.Route(&packets.Publish{Topic: tc.topic, Properties: &packets.Properties{}})
+			require.ElementsMatch(t, tc.want, delivered)
+		})
+	}
 }
