@@ -199,9 +199,7 @@ func (c *Client) Subscribe(ctx api.StreamContext, topic string, qos byte, callba
 		// topic filter, which MQTT 5 forbids and brokers reject as a malformed packet.
 		if _, alreadySub := c.subs[subTopic]; !alreadySub {
 			c.subs[subTopic] = struct{}{}
-			c.router.RegisterHandler(subTopic, func(p *paho.Publish) {
-				callback(ctx, p)
-			})
+			c.registerHandler(ctx, subTopic, callback)
 		}
 		s.Subscriptions = append(s.Subscriptions, paho.SubscribeOptions{
 			Topic: subTopic, QoS: qos,
@@ -219,6 +217,22 @@ func (c *Client) Subscribe(ctx api.StreamContext, topic string, qos byte, callba
 		return err
 	}
 	return nil
+}
+
+func (c *Client) registerHandler(ctx api.StreamContext, filter string, callback client.MessageHandler) {
+	effective := filter
+	if rest, shared := strings.CutPrefix(filter, "$share/"); shared {
+		_, effective, _ = strings.Cut(rest, "/")
+	}
+	first, _, _ := strings.Cut(effective, "/")
+	wildcard := first == "#" || first == "+"
+	c.router.RegisterHandler(filter, func(p *paho.Publish) {
+		// Paho's MQTT 5 router omits the leading-$ exception in MQTT-4.7.2-1.
+		if wildcard && strings.HasPrefix(p.Topic, "$") {
+			return
+		}
+		callback(ctx, p)
+	})
 }
 
 func (c *Client) Publish(ctx api.StreamContext, topic string, qos byte, retained bool, payload []byte, properties map[string]string) error {
