@@ -15,10 +15,12 @@
 package kafka
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lf-edge/ekuiper/contract/v2/api"
@@ -36,9 +38,18 @@ import (
 	"github.com/lf-edge/ekuiper/v2/pkg/timex"
 )
 
+type kafkaReader interface {
+	ReadMessage(ctx context.Context) (kafkago.Message, error)
+	SetOffset(offset int64) error
+	Offset() int64
+	Close() error
+}
+
 type KafkaSource struct {
-	reader    *kafkago.Reader
-	offset    int64
+	reader kafkaReader
+	// offset is where to resume after a restart: the offset following the last ingested message.
+	// It is nil until there is one, and atomic because a checkpoint can read it while the source closes.
+	offset    atomic.Pointer[int64]
 	tlsConfig *tls.Config
 	sc        *kafkaSourceConf
 	saslConf  *saslConf
@@ -244,6 +255,9 @@ func (k *KafkaSource) Subscribe(ctx api.StreamContext, ingest api.BytesIngest, i
 		KafkaSourceCounter.WithLabelValues(LblMsg, ctx.GetRuleId(), ctx.GetOpId()).Inc()
 		KafkaSourceCounter.WithLabelValues(LblBytes, ctx.GetRuleId(), ctx.GetOpId()).Add(float64(len(msg.Value)))
 		KafkaSourceGauge.WithLabelValues(LblOffset, ctx.GetRuleId(), ctx.GetOpId()).Set(float64(msg.Offset))
+		// The checkpoint reads the offset as part of the ingest
+		next := msg.Offset + 1
+		k.offset.Store(&next)
 		ingest(ctx, msg.Value, messageMeta(msg), timex.GetNow())
 	}
 }
@@ -270,7 +284,7 @@ func messageMeta(msg kafkago.Message) map[string]any {
 
 func (k *KafkaSource) Rewind(offset interface{}) error {
 	conf.Log.Infof("set kafka source offset: %v", offset)
-	offsetV := k.offset //nolint:staticcheck
+	var offsetV int64
 	switch v := offset.(type) {
 	case int64:
 		offsetV = v
@@ -287,6 +301,7 @@ func (k *KafkaSource) Rewind(offset interface{}) error {
 			return fmt.Errorf("set kafka offset failed, err:%v", err)
 		}
 	}
+	k.offset.Store(&offsetV)
 	return nil
 }
 
@@ -295,7 +310,11 @@ func (k *KafkaSource) ResetOffset(input map[string]interface{}) error {
 }
 
 func (k *KafkaSource) GetOffset() (interface{}, error) {
-	return k.offset, nil
+	offset := k.offset.Load()
+	if offset == nil {
+		return nil, nil
+	}
+	return *offset, nil
 }
 
 const (
