@@ -15,9 +15,12 @@
 package kafka
 
 import (
+	"context"
 	"fmt"
 	"testing"
+	"time"
 
+	"github.com/lf-edge/ekuiper/contract/v2/api"
 	"github.com/pingcap/failpoint"
 	kafkago "github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/require"
@@ -249,4 +252,66 @@ func TestMessageMeta(t *testing.T) {
 			require.Equal(t, tc.expect, messageMeta(tc.msg))
 		})
 	}
+}
+
+type mockReader struct {
+	kafkaReader
+	messages []kafkago.Message
+}
+
+func (r *mockReader) ReadMessage(ctx context.Context) (kafkago.Message, error) {
+	if len(r.messages) == 0 {
+		<-ctx.Done()
+		return kafkago.Message{}, ctx.Err()
+	}
+	msg := r.messages[0]
+	r.messages = r.messages[1:]
+	return msg, nil
+}
+
+func TestKafkaSourceRewindToOffset(t *testing.T) {
+	configs := map[string]any{
+		"datasource": "t",
+		"brokers":    "localhost:9092",
+	}
+	connect := func(ctx api.StreamContext) *KafkaSource {
+		ks := &KafkaSource{}
+		require.NoError(t, ks.Provision(ctx, configs))
+		require.NoError(t, ks.Connect(ctx, func(status string, message string) {
+			// do nothing
+		}))
+		return ks
+	}
+	ctx, cancel := mockContext.NewMockContext("1", "2").WithCancel()
+	defer cancel()
+
+	ks := connect(ctx)
+	offset, err := ks.GetOffset()
+	require.NoError(t, err)
+	require.Nil(t, offset, "nothing to resume from before the first message")
+
+	reader := ks.reader
+	ks.reader = &mockReader{kafkaReader: reader, messages: []kafkago.Message{{Offset: 41}, {Offset: 42}}}
+	var offsets []any
+	require.NoError(t, ks.Subscribe(ctx, func(ctx api.StreamContext, data []byte, meta map[string]any, ts time.Time) {
+		offset, err := ks.GetOffset()
+		require.NoError(t, err)
+		offsets = append(offsets, offset)
+		if len(offsets) == 2 {
+			cancel()
+		}
+	}, func(ctx api.StreamContext, err error) {
+		require.NoError(t, err)
+	}))
+	require.Equal(t, []any{int64(42), int64(43)}, offsets)
+	require.NoError(t, ks.Close(ctx))
+
+	// After a restart, a new source continues with the next message
+	restarted := connect(ctx)
+	require.NoError(t, restarted.Rewind(offsets[1]))
+	require.Equal(t, int64(43), restarted.reader.Offset())
+	offset, err = restarted.GetOffset()
+	require.NoError(t, err)
+	require.Equal(t, int64(43), offset)
+	require.NoError(t, restarted.Close(ctx))
 }
