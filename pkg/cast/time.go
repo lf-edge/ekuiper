@@ -99,10 +99,19 @@ func ParseTime(t string, f string) (_ time.Time, err error) {
 		TimeLocation: localTimeZone,
 		TimeFormats:  now.TimeFormats,
 	}
+	padded := padFractionalSeconds(t)
 	if f != "" {
+		// Padding to 3, 6 or 9 digits can invalidate a matching fixed-width layout.
+		if padded != t && strings.Contains(f, ".0") {
+			// Leave partial dates to now so time-only inputs still use the current date.
+			parsed, parseErr := time.ParseInLocation(f, t, localTimeZone)
+			if parseErr == nil && parsed.Year() != 0 {
+				return parsed, nil
+			}
+		}
 		c.TimeFormats = append([]string{f}, c.TimeFormats...)
 	}
-	return c.Parse(padFractionalSeconds(t))
+	return c.Parse(padded)
 }
 
 func ParseTimeByFormats(t string, formats []string) (_ time.Time, err error) {
