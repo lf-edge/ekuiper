@@ -257,6 +257,12 @@ func TestMessageMeta(t *testing.T) {
 type mockReader struct {
 	kafkaReader
 	messages []kafkago.Message
+	seeks    []int64
+}
+
+func (r *mockReader) SetOffset(offset int64) error {
+	r.seeks = append(r.seeks, offset)
+	return nil
 }
 
 func (r *mockReader) ReadMessage(ctx context.Context) (kafkago.Message, error) {
@@ -313,5 +319,51 @@ func TestKafkaSourceRewindToOffset(t *testing.T) {
 	offset, err = restarted.GetOffset()
 	require.NoError(t, err)
 	require.Equal(t, int64(43), offset)
+
+	// 0 is a valid offset, not an unset one
+	require.NoError(t, restarted.Rewind(int64(0)))
+	require.Equal(t, int64(0), restarted.reader.Offset())
+	offset, err = restarted.GetOffset()
+	require.NoError(t, err)
+	require.Equal(t, int64(0), offset)
 	require.NoError(t, restarted.Close(ctx))
+}
+
+func TestKafkaSourceGroupIgnoresSavedOffset(t *testing.T) {
+	ctx, cancel := mockContext.NewMockContext("1", "2").WithCancel()
+	defer cancel()
+	ks := &KafkaSource{}
+	require.NoError(t, ks.Provision(ctx, map[string]any{
+		"datasource": "t",
+		"brokers":    "localhost:9092",
+		"groupID":    "g",
+	}))
+	require.NoError(t, ks.Connect(ctx, func(status string, message string) {
+		// do nothing
+	}))
+	require.NoError(t, ks.reader.Close())
+	reader := &mockReader{messages: []kafkago.Message{{Partition: 0, Offset: 41}, {Partition: 1, Offset: 7}}}
+	ks.reader = reader
+
+	// A checkpoint of an earlier version can hold an offset
+	require.NoError(t, ks.Rewind(int64(5)))
+	require.Empty(t, reader.seeks)
+	offset, err := ks.GetOffset()
+	require.NoError(t, err)
+	require.Nil(t, offset)
+
+	var partitions []any
+	require.NoError(t, ks.Subscribe(ctx, func(ctx api.StreamContext, data []byte, meta map[string]any, ts time.Time) {
+		offset, err := ks.GetOffset()
+		require.NoError(t, err)
+		require.Nil(t, offset)
+		partitions = append(partitions, meta["partition"])
+		if len(partitions) == 2 {
+			cancel()
+		}
+	}, func(ctx api.StreamContext, err error) {
+		require.NoError(t, err)
+	}))
+	require.Equal(t, []any{0, 1}, partitions)
+	require.Empty(t, reader.seeks)
 }

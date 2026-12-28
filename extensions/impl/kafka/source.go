@@ -47,9 +47,10 @@ type kafkaReader interface {
 
 type KafkaSource struct {
 	reader kafkaReader
-	// offset is where to resume after a restart: the offset following the last ingested message.
-	// It is nil until there is one, and atomic because a checkpoint can read it while the source closes.
-	offset    atomic.Pointer[int64]
+	// offset is where to resume after a restart: the offset following the last ingested message, or
+	// offsetUnset until there is one. It is not used with a groupID, where Kafka keeps the offsets.
+	// It is atomic because a checkpoint can read it while the source closes.
+	offset    atomic.Int64
 	tlsConfig *tls.Config
 	sc        *kafkaSourceConf
 	saslConf  *saslConf
@@ -72,6 +73,9 @@ const (
 	OffsetResetEarliest = "earliest"
 	OffsetResetLatest   = "latest"
 )
+
+// offsetUnset is not 0, which is a valid offset to resume from
+const offsetUnset int64 = -1
 
 func (c *kafkaSourceConf) validate() error {
 	if c.Topic == "" {
@@ -206,6 +210,7 @@ func (k *KafkaSource) Connect(ctx api.StreamContext, sch api.StatusChangeHandler
 	}
 	reader := kafkago.NewReader(*readerConfig)
 	k.reader = reader
+	k.offset.Store(offsetUnset)
 	if len(k.sc.GroupID) < 1 {
 		offset := kafkago.LastOffset
 		if k.sc.OffsetReset == OffsetResetEarliest {
@@ -255,9 +260,10 @@ func (k *KafkaSource) Subscribe(ctx api.StreamContext, ingest api.BytesIngest, i
 		KafkaSourceCounter.WithLabelValues(LblMsg, ctx.GetRuleId(), ctx.GetOpId()).Inc()
 		KafkaSourceCounter.WithLabelValues(LblBytes, ctx.GetRuleId(), ctx.GetOpId()).Add(float64(len(msg.Value)))
 		KafkaSourceGauge.WithLabelValues(LblOffset, ctx.GetRuleId(), ctx.GetOpId()).Set(float64(msg.Offset))
-		// The checkpoint reads the offset as part of the ingest
-		next := msg.Offset + 1
-		k.offset.Store(&next)
+		if k.sc.GroupID == "" {
+			// The checkpoint reads the offset as part of the ingest
+			k.offset.Store(msg.Offset + 1)
+		}
 		ingest(ctx, msg.Value, messageMeta(msg), timex.GetNow())
 	}
 }
@@ -300,8 +306,8 @@ func (k *KafkaSource) Rewind(offset interface{}) error {
 			conf.Log.Errorf("kafka offset error: %v", err)
 			return fmt.Errorf("set kafka offset failed, err:%v", err)
 		}
+		k.offset.Store(offsetV)
 	}
-	k.offset.Store(&offsetV)
 	return nil
 }
 
@@ -310,11 +316,14 @@ func (k *KafkaSource) ResetOffset(input map[string]interface{}) error {
 }
 
 func (k *KafkaSource) GetOffset() (interface{}, error) {
-	offset := k.offset.Load()
-	if offset == nil {
+	if k.sc.GroupID != "" {
 		return nil, nil
 	}
-	return *offset, nil
+	offset := k.offset.Load()
+	if offset == offsetUnset {
+		return nil, nil
+	}
+	return offset, nil
 }
 
 const (
