@@ -119,7 +119,14 @@ func ParseTime(t string, f string) (_ time.Time, err error) {
 				extra := len(padded) - len(t)
 				end := fraction.start + 1 + fraction.width
 				c.TimeFormats[0] = f[:end] + strings.Repeat("0", extra) + f[end:]
-				return c.Parse(padded)
+				resolved, err := c.Parse(padded)
+				if err != nil {
+					return resolved, err
+				}
+				// With numeric offsets, now can replace explicit zeros with the current clock.
+				year, month, day := resolved.Date()
+				hour, minute, second := parsed.Clock()
+				return time.Date(year, month, day, hour, minute, second, parsed.Nanosecond(), resolved.Location()), nil
 			}
 		}
 		c.TimeFormats = append([]string{f}, c.TimeFormats...)

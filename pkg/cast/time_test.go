@@ -397,6 +397,7 @@ func TestParseTimeDeclaredFractionLocation(t *testing.T) {
 		{"2025-06-04T08:54:00.753Z", `YYYY-MM-ddTHH:mm:ssSSS\Z`, time.Date(2025, 6, 4, 0, 54, 0, 753000000, time.UTC)},
 		{"2025-06-04T08:54:00.7530000Z", `YYYY-MM-ddTHH:mm:ssSSSSSSS\Z`, time.Date(2025, 6, 4, 0, 54, 0, 753000000, time.UTC)},
 		{"2024/06/10 05:00:00.65 +05:30", "yyyy/MM/dd HH:mm:ssSS XXX", time.Date(2024, 6, 9, 23, 30, 0, 650000000, time.UTC)},
+		{"31/12 05:00:00.65 +05:30", "dd/MM HH:mm:ssSS XXX", time.Date(time.Now().In(localTimeZone).Year(), 12, 31, 5, 0, 0, 650000000, time.FixedZone("", 5*3600+30*60)).UTC()},
 		{"31/12 05:00:00.65", "dd/MM HH:mm:ssSS", time.Date(time.Now().In(localTimeZone).Year(), 12, 31, 5, 0, 0, 650000000, localTimeZone).UTC()},
 	} {
 		got, err := ParseTime(tt.input, tt.format)
