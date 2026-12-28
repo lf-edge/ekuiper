@@ -92,8 +92,8 @@ func TimeFromUnixMilli(t int64) time.Time {
 }
 
 func ParseTime(t string, f string) (_ time.Time, err error) {
-	var fraction fractionToken
-	if f, err = convertTimeFormat(f, &fraction); err != nil {
+	var layout parseLayout
+	if f, err = convertTimeFormat(f, &layout); err != nil {
 		return time.Time{}, err
 	}
 	c := &now.Config{
@@ -103,7 +103,7 @@ func ParseTime(t string, f string) (_ time.Time, err error) {
 	padded := padFractionalSeconds(t)
 	if f != "" {
 		// Padding to 3, 6 or 9 digits can invalidate a matching fixed-width layout.
-		if padded != t && fraction.width > 0 {
+		if padded != t && layout.width > 0 {
 			// Parse complete dates directly so now cannot fill zero-valued fields.
 			parsed, parseErr := time.ParseInLocation(f, t, localTimeZone)
 			if parseErr == nil {
@@ -117,7 +117,7 @@ func ParseTime(t string, f string) (_ time.Time, err error) {
 					return result, err
 				}
 				extra := len(padded) - len(t)
-				end := fraction.start + 1 + fraction.width
+				end := layout.start + 1 + layout.width
 				c.TimeFormats[0] = f[:end] + strings.Repeat("0", extra) + f[end:]
 				resolved, err := c.Parse(padded)
 				if err != nil {
@@ -125,6 +125,10 @@ func ParseTime(t string, f string) (_ time.Time, err error) {
 				}
 				// With numeric offsets, now can replace explicit zeros with the current clock.
 				year, month, day := resolved.Date()
+				if !layout.hasDate {
+					// now does not recognize time-only inputs with a numeric offset.
+					year, month, day = time.Now().In(localTimeZone).Date()
+				}
 				hour, minute, second := parsed.Clock()
 				return time.Date(year, month, day, hour, minute, second, parsed.Nanosecond(), resolved.Location()), nil
 			}
@@ -153,15 +157,16 @@ func FormatTime(time time.Time, f string) (string, error) {
 	}
 }
 
-type fractionToken struct {
+type parseLayout struct {
 	start, width int
+	hasDate      bool
 }
 
 func convertFormat(f string) (string, error) {
 	return convertTimeFormat(f, nil)
 }
 
-func convertTimeFormat(f string, fraction *fractionToken) (string, error) {
+func convertTimeFormat(f string, layout *parseLayout) (string, error) {
 	formatRune := []rune(f)
 	lenFormat := len(formatRune)
 	out := ""
@@ -191,6 +196,9 @@ func convertTimeFormat(f string, fraction *fractionToken) (string, error) {
 			out += string(formatRune[i:j])
 			i = j - 1
 			continue
+		}
+		if layout != nil && strings.ContainsRune("YyMd", formatRune[i]) {
+			layout.hasDate = true
 		}
 		switch r := formatRune[i]; r {
 		case '\\':
@@ -331,8 +339,8 @@ func convertTimeFormat(f string, fraction *fractionToken) (string, error) {
 					break
 				}
 			}
-			if fraction != nil {
-				*fraction = fractionToken{start: len(out), width: j}
+			if layout != nil {
+				layout.start, layout.width = len(out), j
 			}
 			b := bytes.NewBufferString(".")
 			for x := 0; x < j; x++ {
