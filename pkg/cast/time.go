@@ -92,7 +92,8 @@ func TimeFromUnixMilli(t int64) time.Time {
 }
 
 func ParseTime(t string, f string) (_ time.Time, err error) {
-	if f, err = convertFormat(f); err != nil {
+	var fraction fractionToken
+	if f, err = convertTimeFormat(f, &fraction); err != nil {
 		return time.Time{}, err
 	}
 	c := &now.Config{
@@ -102,11 +103,23 @@ func ParseTime(t string, f string) (_ time.Time, err error) {
 	padded := padFractionalSeconds(t)
 	if f != "" {
 		// Padding to 3, 6 or 9 digits can invalidate a matching fixed-width layout.
-		if padded != t && strings.Contains(f, ".0") {
-			// Leave partial dates to now so time-only inputs still use the current date.
+		if padded != t && fraction.width > 0 {
+			// Parse complete dates directly so now cannot fill zero-valued fields.
 			parsed, parseErr := time.ParseInLocation(f, t, localTimeZone)
-			if parseErr == nil && parsed.Year() != 0 {
-				return parsed, nil
+			if parseErr == nil {
+				if parsed.Year() != 0 {
+					return parsed, nil
+				}
+				// Let now supply missing date fields, preserving its usual fallbacks.
+				c.TimeFormats = append([]string{f}, c.TimeFormats...)
+				result, err := c.Parse(padded)
+				if err == nil || len(padded) <= len(t) {
+					return result, err
+				}
+				extra := len(padded) - len(t)
+				end := fraction.start + 1 + fraction.width
+				c.TimeFormats[0] = f[:end] + strings.Repeat("0", extra) + f[end:]
+				return c.Parse(padded)
 			}
 		}
 		c.TimeFormats = append([]string{f}, c.TimeFormats...)
@@ -133,7 +146,15 @@ func FormatTime(time time.Time, f string) (string, error) {
 	}
 }
 
+type fractionToken struct {
+	start, width int
+}
+
 func convertFormat(f string) (string, error) {
+	return convertTimeFormat(f, nil)
+}
+
+func convertTimeFormat(f string, fraction *fractionToken) (string, error) {
 	formatRune := []rune(f)
 	lenFormat := len(formatRune)
 	out := ""
@@ -302,6 +323,9 @@ func convertFormat(f string) (string, error) {
 				if formatRune[i+j] != 'S' {
 					break
 				}
+			}
+			if fraction != nil {
+				*fraction = fractionToken{start: len(out), width: j}
 			}
 			b := bytes.NewBufferString(".")
 			for x := 0; x < j; x++ {
