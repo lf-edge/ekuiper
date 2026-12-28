@@ -790,9 +790,16 @@ func TestArrayCommonFunctions(t *testing.T) {
 		{
 			name: "array_join",
 			args: []interface{}{
-				[]interface{}{"a", nil, "c"}, ":", "nullReplacementStr",
+				[]interface{}{"a", nil, "c"}, ":", "",
 			},
-			result: "a:nullReplacementStr:c",
+			result: "a::c",
+		},
+		{
+			name: "array_join",
+			args: []interface{}{
+				[]interface{}{"a", nil, "c"}, ":",
+			},
+			result: "a:c",
 		},
 		{
 			name: "array_join",

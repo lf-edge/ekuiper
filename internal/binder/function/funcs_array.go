@@ -656,7 +656,8 @@ func registerArrayFunc() {
 			}
 
 			var nullReplacement string
-			if len(args) == 3 {
+			hasNullReplacement := len(args) == 3
+			if hasNullReplacement {
 				nullReplacement, ok = args[2].(string)
 				if !ok {
 					return errorArrayThirdArgumentNotStringError, false
@@ -666,7 +667,7 @@ func registerArrayFunc() {
 			array := make([]string, 0, len(arr))
 			for _, v := range arr {
 				if v == nil {
-					if len(nullReplacement) != 0 {
+					if hasNullReplacement {
 						array = append(array, nullReplacement)
 					}
 				} else {
