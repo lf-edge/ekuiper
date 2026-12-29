@@ -34,6 +34,8 @@ func TestTimeToAndFromMilli(t *testing.T) {
 		{int64(4913), time.Date(1970, time.January, 1, 8, 0, 4, 913000000, GetConfiguredTimeZone())},
 		{int64(2579140864913), time.Date(2051, time.September, 24, 12, 1, 4, 913000000, GetConfiguredTimeZone())},
 		{int64(-1579140864913), time.Date(1919, time.December, 18, 5, 45, 35, 87000000, GetConfiguredTimeZone())},
+		{int64(-62135596800000), time.Time{}.In(GetConfiguredTimeZone())},
+		{int64(16725225600000), time.Date(2500, time.January, 1, 8, 0, 0, 0, GetConfiguredTimeZone())},
 	}
 	for i, tt := range tests {
 		time := TimeFromUnixMilli(tt.m)
@@ -42,6 +44,9 @@ func TestTimeToAndFromMilli(t *testing.T) {
 		milli := TimeToUnixMilli(tt.t)
 		assert.Equal(t, tt.m, milli, "%d time to milli result mismatch:\n\nexp=%#v\n\ngot=%#v", i, tt.m, milli)
 	}
+
+	// One nanosecond before the epoch belongs to the previous millisecond.
+	assert.Equal(t, int64(-1), TimeToUnixMilli(time.Unix(0, -1)))
 }
 
 func TestFormatTime(t *testing.T) {
