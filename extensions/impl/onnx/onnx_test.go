@@ -98,6 +98,35 @@ func Test_mnist_Exec(t *testing.T) {
 			want:  []any{[]float32{1.9999883, 0.60734314}},
 			want1: true,
 		},
+		{
+			// The model casts each pair to uint32 in input order.
+			name: "integer inputs",
+			args: args{
+				in0: fctx,
+				args: []any{
+					"integers",
+					[]any{int64(math.MaxUint32), 1}, // uint32
+					[]any{2, 3},                     // int32
+					[]any{4, 5},                     // uint64
+					[]any{6, 7},                     // int16
+					[]any{8, 9},                     // uint16
+					[]any{10, 11},                   // int8
+					[]any{12, 13},                   // uint8
+					[]any{14, 15},                   // int64
+				},
+			},
+			want: []any{
+				[]uint32{math.MaxUint32, 1},
+				[]uint32{2, 3},
+				[]uint32{4, 5},
+				[]uint32{6, 7},
+				[]uint32{8, 9},
+				[]uint32{10, 11},
+				[]uint32{12, 13},
+				[]uint32{14, 15},
+			},
+			want1: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
