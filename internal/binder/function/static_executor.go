@@ -54,6 +54,10 @@ func (f *funcExecutor) ExecWithName(args []interface{}, ctx api.FunctionContext,
 	if !ok {
 		return fmt.Errorf("unknow name"), false
 	}
+	return fs.call(ctx, args)
+}
+
+func (fs builtinFunc) call(ctx api.FunctionContext, args []interface{}) (interface{}, bool) {
 	if fs.check != nil {
 		r, skipExec := fs.check(args)
 		if skipExec {
