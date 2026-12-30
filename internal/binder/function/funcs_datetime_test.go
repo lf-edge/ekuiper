@@ -17,6 +17,7 @@ package function
 import (
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -949,6 +950,34 @@ func TestValidateFsp(t *testing.T) {
 	f := validFspArgs()
 	err := f(fctx, []ast.Expr{})
 	require.NoError(t, err)
+}
+
+func TestFromDaysCalendarDates(t *testing.T) {
+	for _, tc := range []struct {
+		days int
+		want string
+	}{
+		{1, "1970-01-01"},
+		{11017, "2000-02-29"},
+		{106752, "2262-04-11"},
+		{106753, "2262-04-12"},
+		{-106751, "1677-09-21"},
+	} {
+		got, ok := builtins["from_days"].exec(nil, []interface{}{tc.days})
+		require.True(t, ok)
+		require.Equal(t, tc.want, got, "from_days(%d)", tc.days)
+	}
+}
+
+func TestFromDaysOutOfRange(t *testing.T) {
+	const millisPerDay = 24 * 60 * 60 * 1000
+	for _, days := range []int64{math.MinInt64, math.MinInt64 / millisPerDay, math.MaxInt64/millisPerDay + 2, math.MaxInt64} {
+		got, ok := builtins["from_days"].exec(nil, []interface{}{days})
+		require.False(t, ok)
+		err, isError := got.(error)
+		require.True(t, isError)
+		require.ErrorContains(t, err, "out of range")
+	}
 }
 
 func TestFormatTimeUnterminatedQuote(t *testing.T) {
