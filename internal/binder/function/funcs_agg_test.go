@@ -781,3 +781,58 @@ func TestMedianFunc(t *testing.T) {
 		require.Equal(t, tt.expect, got)
 	}
 }
+
+func TestMedianFuncNilHandling(t *testing.T) {
+	fm, ok := builtins["median"]
+	require.True(t, ok)
+	contextLogger := conf.Log.WithField("rule", "testExec")
+	ctx := kctx.WithValue(kctx.Background(), kctx.LoggerKey, contextLogger)
+	tempStore, _ := state.CreateStore("mockRule0", def.AtMostOnce)
+	fctx := kctx.NewDefaultFuncContext(ctx.WithMeta("mockRule0", "test", tempStore), 2)
+
+	tests := []struct {
+		name    string
+		args    []interface{}
+		expect  interface{}
+		wantErr string
+	}{
+		{
+			name:   "leading nil float64 slice",
+			args:   []interface{}{nil, float64(1), float64(2), float64(3)},
+			expect: float64(2),
+		},
+		{
+			name:   "leading and interior nil int64 slice",
+			args:   []interface{}{nil, int64(5), nil, int64(1), int64(3)},
+			expect: int64(3),
+		},
+		{
+			name:   "interior nil int64 even count",
+			args:   []interface{}{int64(1), nil, int64(4)},
+			expect: float64(2.5),
+		},
+		{
+			name:   "all nil returns nil",
+			args:   []interface{}{nil, nil},
+			expect: nil,
+		},
+		{
+			name:    "leading nil then non-number errors",
+			args:    []interface{}{nil, "bad"},
+			wantErr: "bad should be number",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := fm.exec(fctx, []interface{}{tt.args})
+			if tt.wantErr != "" {
+				require.False(t, ok)
+				require.EqualError(t, got.(error), tt.wantErr)
+				return
+			}
+			require.True(t, ok, "unexpected error: %v", got)
+			require.Equal(t, tt.expect, got)
+		})
+	}
+}
