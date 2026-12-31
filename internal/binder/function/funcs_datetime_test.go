@@ -953,19 +953,30 @@ func TestValidateFsp(t *testing.T) {
 }
 
 func TestFromDaysCalendarDates(t *testing.T) {
-	for _, tc := range []struct {
-		days int
-		want string
-	}{
-		{1, "1970-01-01"},
-		{11017, "2000-02-29"},
-		{106752, "2262-04-11"},
-		{106753, "2262-04-12"},
-		{-106751, "1677-09-21"},
+	origLocal := time.Local
+	t.Cleanup(func() {
+		time.Local = origLocal
+	})
+	for _, loc := range []*time.Location{
+		time.FixedZone("UTC-5", -5*3600),
+		time.UTC,
+		time.FixedZone("UTC+8", 8*3600),
 	} {
-		got, ok := builtins["from_days"].exec(nil, []interface{}{tc.days})
-		require.True(t, ok)
-		require.Equal(t, tc.want, got, "from_days(%d)", tc.days)
+		time.Local = loc
+		for _, tc := range []struct {
+			days int
+			want string
+		}{
+			{1, "1970-01-01"},
+			{11017, "2000-02-29"},
+			{106752, "2262-04-11"},
+			{106753, "2262-04-12"},
+			{-106751, "1677-09-21"},
+		} {
+			got, ok := builtins["from_days"].exec(nil, []interface{}{tc.days})
+			require.True(t, ok)
+			require.Equal(t, tc.want, got, "from_days(%d) in %s", tc.days, loc)
+		}
 	}
 }
 
