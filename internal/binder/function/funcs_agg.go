@@ -33,7 +33,8 @@ func registerAggFunc() {
 			if len(arg0) < 1 {
 				return int64(0), true
 			}
-			switch arg0[0].(type) {
+			v := getFirstValidArg(arg0)
+			switch v.(type) {
 			case float64:
 				f64s, err := cast.ToFloat64Slice(arg0, cast.CONVERT_SAMEKIND, cast.IGNORE_NIL)
 				if err != nil {
@@ -41,13 +42,22 @@ func registerAggFunc() {
 				}
 				return median(f64s), true
 			case int64, int:
-				i64s, err := cast.ToInt64Slice(arg0, cast.CONVERT_SAMEKIND)
-				if err != nil {
-					return err, false
+				i64s := make([]int64, 0, len(arg0))
+				for _, item := range arg0 {
+					if item == nil {
+						continue
+					}
+					n, err := cast.ToInt64(item, cast.CONVERT_SAMEKIND)
+					if err != nil {
+						return err, false
+					}
+					i64s = append(i64s, n)
 				}
 				return median(i64s), true
+			case nil:
+				return nil, true
 			default:
-				return fmt.Errorf("%v should be number", arg0[0]), false
+				return fmt.Errorf("%v should be number", v), false
 			}
 		},
 		val:   ValidateOneNumberArg,
