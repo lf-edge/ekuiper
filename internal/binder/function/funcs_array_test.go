@@ -1394,3 +1394,118 @@ func TestArrayRemoveKeepsInput(t *testing.T) {
 	// The input array may be referenced by other fields or rules, so it must not be modified
 	require.Equal(t, []interface{}{1, 2, 3, 2}, input)
 }
+
+func TestArrayConcatTypedSlices(t *testing.T) {
+	fe := funcExecutor{}
+
+	keysA, ok := fe.ExecWithName([]interface{}{map[string]interface{}{"a": 1}}, nil, "keys")
+	require.True(t, ok)
+	keysB, ok := fe.ExecWithName([]interface{}{map[string]interface{}{"b": 2}}, nil, "keys")
+	require.True(t, ok)
+
+	var nilStrings []string
+	var nilBytes []byte
+
+	tests := []struct {
+		name   string
+		args   []interface{}
+		want   interface{}
+		wantOK bool
+	}{
+		{
+			name:   "keys string slices",
+			args:   []interface{}{keysA, keysB},
+			want:   []interface{}{"a", "b"},
+			wantOK: true,
+		},
+		{
+			name:   "typed primitive slices",
+			args:   []interface{}{[]string{"a", "b"}, []int{1, 2}, []int64{3}, []float64{4.5}},
+			want:   []interface{}{"a", "b", 1, 2, int64(3), 4.5},
+			wantOK: true,
+		},
+		{
+			name: "map slice and interface slice",
+			args: []interface{}{
+				[]map[string]any{{"k": "x", "v": 1}},
+				[]interface{}{"tail"},
+			},
+			want:   []interface{}{map[string]any{"k": "x", "v": 1}, "tail"},
+			wantOK: true,
+		},
+		{
+			name: "mixed typed untyped nil and empty slices",
+			args: []interface{}{
+				[]interface{}{1, nil},
+				[]string{},
+				nil,
+				nilStrings,
+				[]string{"two"},
+				[]int{3},
+			},
+			want:   []interface{}{1, nil, "two", 3},
+			wantOK: true,
+		},
+		{
+			name:   "only empty and nil typed slices",
+			args:   []interface{}{[]string{}, nilStrings, nil},
+			want:   []interface{}(nil),
+			wantOK: true,
+		},
+		{
+			name:   "reject bytea slice",
+			args:   []interface{}{[]byte("ab")},
+			want:   errorArrayNotArrayElementError,
+			wantOK: false,
+		},
+		{
+			name:   "reject empty bytea slice",
+			args:   []interface{}{[]byte{}},
+			want:   errorArrayNotArrayElementError,
+			wantOK: false,
+		},
+		{
+			name:   "reject typed nil bytea slice",
+			args:   []interface{}{nilBytes},
+			want:   errorArrayNotArrayElementError,
+			wantOK: false,
+		},
+		{
+			name:   "reject bytea after valid slice",
+			args:   []interface{}{[]string{"a"}, []byte("ab")},
+			want:   errorArrayNotArrayElementError,
+			wantOK: false,
+		},
+		{
+			name:   "reject non-slice scalar",
+			args:   []interface{}{[]string{"a"}, 1},
+			want:   errorArrayNotArrayElementError,
+			wantOK: false,
+		},
+		{
+			name:   "reject map scalar",
+			args:   []interface{}{map[string]any{"a": 1}},
+			want:   errorArrayNotArrayElementError,
+			wantOK: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := fe.ExecWithName(tt.args, nil, "array_concat")
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestArrayConcatKeepsInput(t *testing.T) {
+	fe := funcExecutor{}
+	first := make([]interface{}, 1, 3)
+	first[0] = "a"
+
+	got, ok := fe.ExecWithName([]interface{}{first, []string{"b", "c"}}, nil, "array_concat")
+	require.True(t, ok)
+	require.Equal(t, []interface{}{"a", "b", "c"}, got)
+	require.Equal(t, []interface{}{"a", nil, nil}, first[:cap(first)])
+}

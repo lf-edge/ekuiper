@@ -15,9 +15,11 @@
 package xsql
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lf-edge/ekuiper/v2/internal/binder"
 	"github.com/lf-edge/ekuiper/v2/internal/binder/function"
@@ -36,5 +38,62 @@ func TestInvoke(t *testing.T) {
 	err = validateFuncs("window_start", []ast.Expr{})
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+func TestArrayConcatTypedSlicesSQL(t *testing.T) {
+	require.NoError(t, function.Initialize([]binder.FactoryEntry{}))
+
+	tests := []struct {
+		name    string
+		sql     string
+		msg     Message
+		want    interface{}
+		wantErr string
+	}{
+		{
+			name: "concat keys of two objects",
+			sql:  "SELECT array_concat(keys(a), keys(b)) AS res FROM demo",
+			msg: Message{
+				"a": map[string]interface{}{"k1": 1},
+				"b": map[string]interface{}{"k2": 2},
+			},
+			want: []interface{}{"k1", "k2"},
+		},
+		{
+			name: "concat typed slices with null",
+			sql:  "SELECT array_concat(a, b, missing) AS res FROM demo",
+			msg: Message{
+				"a": []int64{1, 2},
+				"b": []string{"x"},
+			},
+			want: []interface{}{int64(1), int64(2), "x"},
+		},
+		{
+			name: "reject bytea argument",
+			sql:  `SELECT array_concat(cast("ab", "bytea"), a) AS res FROM demo`,
+			msg: Message{
+				"a": []int64{1},
+			},
+			wantErr: "array elements should be array",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stmt, err := NewParser(strings.NewReader(tt.sql)).Parse()
+			require.NoError(t, err)
+			fv, _ := NewFunctionValuersForOp(nil)
+			tuple := &Tuple{Emitter: "demo", Message: tt.msg}
+			ve := &ValuerEval{Valuer: MultiValuer(tuple, fv)}
+			got := ve.Eval(stmt.Fields[0].Expr)
+			if tt.wantErr != "" {
+				errVal, ok := got.(error)
+				require.True(t, ok, "expected error, got %T(%v)", got, got)
+				assert.Contains(t, errVal.Error(), tt.wantErr)
+				return
+			}
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
