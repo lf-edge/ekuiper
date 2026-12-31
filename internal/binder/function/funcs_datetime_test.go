@@ -941,6 +941,20 @@ func TestTimeFunctionWithTZ(t *testing.T) {
 	require.Equal(t, result.(string), "2023-08-14 14:38:25")
 }
 
+func TestFromUnixTimeIntegers(t *testing.T) {
+	f := builtins["from_unix_time"]
+	require.NoError(t, f.val(nil, []ast.Expr{&ast.IntegerLiteral{Val: 100}}))
+	require.Error(t, f.val(nil, []ast.Expr{&ast.NumberLiteral{Val: 0.5}}))
+	require.Error(t, f.val(nil, []ast.Expr{&ast.TimeLiteral{}}))
+
+	for _, seconds := range []int64{-2147483649, 2147483648, 1 << 32} {
+		got, ok := f.exec(nil, []interface{}{seconds})
+		require.True(t, ok)
+		want := time.Unix(seconds, 0).In(cast.GetConfiguredTimeZone()).Format(layout)
+		require.Equal(t, want, got)
+	}
+}
+
 func TestValidateFsp(t *testing.T) {
 	contextLogger := conf.Log.WithField("rule", "testExec")
 	ctx := kctx.WithValue(kctx.Background(), kctx.LoggerKey, contextLogger)
