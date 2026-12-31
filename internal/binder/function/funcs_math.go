@@ -403,7 +403,16 @@ func registerMathFunc() {
 			if e != nil {
 				return e, false
 			}
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return v, true
+			}
+			if precision >= 1074 {
+				return v, true
+			}
 			factor := math.Pow(10, float64(precision))
+			if factor == 0 {
+				return math.Copysign(0, v), true
+			}
 			scaled := v * factor
 			if math.IsInf(scaled, 0) || math.IsInf(factor, 0) {
 				// Overflow detected - fall back to big.Float
