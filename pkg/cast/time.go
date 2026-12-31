@@ -49,7 +49,7 @@ func SetTimeZone(name string) error {
 }
 
 func TimeToUnixMilli(time time.Time) int64 {
-	return time.UnixNano() / 1e6
+	return time.UnixMilli()
 }
 
 func InterfaceToUnixMilli(i interface{}, format string) (int64, error) {
