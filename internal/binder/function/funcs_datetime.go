@@ -16,6 +16,7 @@ package function
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -240,7 +241,7 @@ func registerDateTimeFunc() {
 	builtins["from_days"] = builtinFunc{
 		fType: ast.FuncTypeScalar,
 		exec: func(ctx api.FunctionContext, args []interface{}) (interface{}, bool) {
-			days, err := cast.ToInt(args[0], cast.STRICT)
+			days, err := cast.ToInt64(args[0], cast.STRICT)
 			if err != nil {
 				return err, false
 			}
@@ -249,7 +250,12 @@ func registerDateTimeFunc() {
 				return nil, true
 			}
 
-			t := time.Unix(0, 0).Add(time.Duration(days-1) * 24 * time.Hour)
+			// Day 1 is January 1, 1970. Use the same UTC milliseconds as a bigint datetime cast.
+			const millisPerDay = 24 * 60 * 60 * 1000
+			if days < math.MinInt64/millisPerDay+1 || days > math.MaxInt64/millisPerDay+1 {
+				return errors.New("from_days: day number out of range"), false
+			}
+			t := time.UnixMilli((days - 1) * millisPerDay).UTC()
 			result, err := cast.FormatTime(t, "yyyy-MM-dd")
 			if err != nil {
 				return err, false
