@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"reflect"
 	"strconv"
@@ -279,6 +280,19 @@ func TestToIntResult(t *testing.T) {
 		assert.Error(t, err)
 
 		_, err = ToInt64(input, STRICT)
+		assert.Error(t, err)
+	}
+}
+
+func TestToInt64StringRange(t *testing.T) {
+	for _, want := range []int64{math.MinInt64, -3000000000, 3000000000, math.MaxInt64} {
+		got, err := ToInt64(strconv.FormatInt(want, 10), CONVERT_ALL)
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+
+	for _, input := range []string{"0x8000_0000_0000_0000", "-0x8000_0000_0000_0001"} {
+		_, err := ToInt64(input, CONVERT_ALL)
 		assert.Error(t, err)
 	}
 }

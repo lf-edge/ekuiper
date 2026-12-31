@@ -351,7 +351,7 @@ func ToInt64(input interface{}, sn Strictness) (int64, error) {
 		}
 	case string:
 		if sn == CONVERT_ALL {
-			v, err := strconv.ParseInt(s, 0, 0)
+			v, err := strconv.ParseInt(s, 0, 64)
 			if err == nil {
 				return v, nil
 			}

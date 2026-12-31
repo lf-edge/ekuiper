@@ -16,6 +16,7 @@ package cast
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -131,6 +132,11 @@ func TestParseTime(t *testing.T) {
 func TestInterfaceToTime(t *testing.T) {
 	err := SetTimeZone("Asia/Shanghai")
 	require.NoError(t, err)
+	// Millisecond timestamps for 2022 do not fit in a 32-bit int.
+	intMillis := int64(1_649_830_952_233)
+	if strconv.IntSize == 32 {
+		intMillis = 233
+	}
 	tests := []struct {
 		i       interface{}
 		f       string
@@ -168,9 +174,9 @@ func TestInterfaceToTime(t *testing.T) {
 			false,
 		},
 		{
-			1649830952233,
+			int(intMillis),
 			"YYYY-MM-dd HH:mm:ssSSS",
-			time.Date(2022, time.April, 13, 14, 22, 32, 233000000, GetConfiguredTimeZone()),
+			time.UnixMilli(intMillis).In(GetConfiguredTimeZone()),
 			false,
 		},
 		{
@@ -218,6 +224,11 @@ func TestInterfaceToTime(t *testing.T) {
 func TestInterfaceToUnixMilli(t *testing.T) {
 	err := SetTimeZone("Asia/Shanghai")
 	require.NoError(t, err)
+	// Millisecond timestamps for 2022 do not fit in a 32-bit int.
+	intMillis := int64(1_649_802_152_233)
+	if strconv.IntSize == 32 {
+		intMillis = 233
+	}
 	tests := []struct {
 		i       interface{}
 		f       string
@@ -231,9 +242,9 @@ func TestInterfaceToUnixMilli(t *testing.T) {
 			false,
 		},
 		{
-			1649802152233,
+			int(intMillis),
 			"YYYY-MM-dd HH:mm:ssSSS",
-			1649802152233,
+			intMillis,
 			false,
 		},
 		{
