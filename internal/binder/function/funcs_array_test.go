@@ -921,6 +921,32 @@ func TestArrayCommonFunctions(t *testing.T) {
 	}
 }
 
+func TestArrayMapMatchesScalarCalls(t *testing.T) {
+	fe := funcExecutor{}
+	tests := []struct {
+		name   string
+		values []interface{}
+		want   []interface{}
+	}{
+		{"abs", []interface{}{-2, nil, -3}, []interface{}{2, nil, 3}},
+		{"upper", []interface{}{"a", nil, "b"}, []interface{}{"A", nil, "B"}},
+		{"array_cardinality", []interface{}{nil, []interface{}{1, nil}}, []interface{}{0, 1}},
+		{"isnull", []interface{}{nil, 1}, []interface{}{true, false}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for i, v := range tt.values {
+				result, ok := fe.ExecWithName([]interface{}{v}, nil, tt.name)
+				require.True(t, ok)
+				require.Equal(t, tt.want[i], result)
+			}
+			result, ok := fe.ExecWithName([]interface{}{tt.name, tt.values}, nil, "array_map")
+			require.True(t, ok)
+			require.Equal(t, tt.want, result)
+		})
+	}
+}
+
 func TestArrayShuffle(t *testing.T) {
 	contextLogger := conf.Log.WithField("rule", "testExec")
 	ctx := kctx.WithValue(kctx.Background(), kctx.LoggerKey, contextLogger)

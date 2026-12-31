@@ -628,7 +628,7 @@ func registerArrayFunc() {
 					return fmt.Errorf("validate %s arguments failed", funcName), false
 				}
 
-				result, ok = fs.exec(ctx, params)
+				result, ok = fs.call(ctx, params)
 				if !ok {
 					return result, false
 				}
