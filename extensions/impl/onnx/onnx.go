@@ -23,6 +23,8 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
+	"reflect"
 
 	"github.com/lf-edge/ekuiper/contract/v2/api"
 	"github.com/x448/float16"
@@ -39,6 +41,60 @@ type OnnxFunc struct{}
 func (f *OnnxFunc) Validate(args []interface{}) error {
 	if len(args) < 2 {
 		return fmt.Errorf("onnx function must have at least 2 parameters but got %d", len(args))
+	}
+	return nil
+}
+
+// Validate numeric inputs before cast narrows them. Other users of the
+// shared converters may rely on the existing conversion semantics.
+func validateIntegerRange(kind ort.TensorElementDataType, values []any) error {
+	var minValue int64
+	var maxValue uint64
+	switch kind {
+	case ort.TensorElementDataTypeInt8:
+		minValue, maxValue = math.MinInt8, math.MaxInt8
+	case ort.TensorElementDataTypeInt16:
+		minValue, maxValue = math.MinInt16, math.MaxInt16
+	case ort.TensorElementDataTypeInt32:
+		minValue, maxValue = math.MinInt32, math.MaxInt32
+	case ort.TensorElementDataTypeInt64:
+		minValue, maxValue = math.MinInt64, math.MaxInt64
+	case ort.TensorElementDataTypeUint8:
+		maxValue = math.MaxUint8
+	case ort.TensorElementDataTypeUint16:
+		maxValue = math.MaxUint16
+	case ort.TensorElementDataTypeUint32:
+		maxValue = math.MaxUint32
+	case ort.TensorElementDataTypeUint64:
+		maxValue = math.MaxUint64
+	default:
+		return nil
+	}
+
+	for index, raw := range values {
+		value := reflect.ValueOf(raw)
+		switch {
+		case value.CanInt():
+			n := value.Int()
+			if n >= minValue && (n < 0 || uint64(n) <= maxValue) {
+				continue
+			}
+		case value.CanUint():
+			if value.Uint() <= maxValue {
+				continue
+			}
+		case value.CanFloat():
+			// Use the exclusive upper bound. Converting MaxInt64 or
+			// MaxUint64 to float64 already rounds up to that bound.
+			x := value.Float()
+			if x >= float64(minValue) && x < float64(maxValue)+1 {
+				continue
+			}
+		default:
+			// Leave unsupported input types to the existing converters.
+			continue
+		}
+		return fmt.Errorf("element %d is out of range for %s", index, kind)
 	}
 	return nil
 }
@@ -69,6 +125,10 @@ func (f *OnnxFunc) Exec(ctx api.FunctionContext, args []any) (any, bool) {
 			arg = v
 		default:
 			return fmt.Errorf("onnx function parameter %d must be a bytea or array of bytea, but got %[1]T(%[1]v)", v), false
+		}
+
+		if err := validateIntegerRange(inputInfo.DataType, arg); err != nil {
+			return fmt.Errorf("onnx function input tensor %d: %w", i-1, err), false
 		}
 
 		notSupportedDataLen := -1
