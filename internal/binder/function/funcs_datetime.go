@@ -270,7 +270,7 @@ func registerDateTimeFunc() {
 	builtins["from_unix_time"] = builtinFunc{
 		fType: ast.FuncTypeScalar,
 		exec: func(ctx api.FunctionContext, args []interface{}) (interface{}, bool) {
-			seconds, err := cast.ToInt(args[0], cast.STRICT)
+			seconds, err := cast.ToInt64(args[0], cast.STRICT)
 			if err != nil {
 				return err, false
 			}
@@ -278,7 +278,7 @@ func registerDateTimeFunc() {
 			if seconds == 0 {
 				return nil, true
 			}
-			t := time.Unix(int64(seconds), 0).In(cast.GetConfiguredTimeZone())
+			t := time.Unix(seconds, 0).In(cast.GetConfiguredTimeZone())
 			result, err := cast.FormatTime(t, "yyyy-MM-dd HH:mm:ss")
 			if err != nil {
 				return err, false
@@ -289,7 +289,7 @@ func registerDateTimeFunc() {
 			if err := ValidateLen(1, len(args)); err != nil {
 				return err
 			}
-			if ast.IsNumericArg(args[0]) || ast.IsStringArg(args[0]) || ast.IsBooleanArg(args[0]) {
+			if ast.IsFloatArg(args[0]) || ast.IsTimeArg(args[0]) || ast.IsStringArg(args[0]) || ast.IsBooleanArg(args[0]) {
 				return ProduceErrInfo(0, "int")
 			}
 			return nil
