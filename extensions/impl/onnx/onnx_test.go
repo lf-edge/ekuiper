@@ -15,6 +15,7 @@
 package onnx
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	_ "image/gif"
@@ -23,6 +24,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/lf-edge/ekuiper/contract/v2/api"
@@ -98,6 +100,35 @@ func Test_mnist_Exec(t *testing.T) {
 			want:  []any{[]float32{1.9999883, 0.60734314}},
 			want1: true,
 		},
+		{
+			// The model casts each pair to uint32 in input order.
+			name: "integer inputs",
+			args: args{
+				in0: fctx,
+				args: []any{
+					"integers",
+					[]any{int64(math.MaxUint32), 1}, // uint32
+					[]any{2, 3},                     // int32
+					[]any{4, 5},                     // uint64
+					[]any{6, 7},                     // int16
+					[]any{8, 9},                     // uint16
+					[]any{10, 11},                   // int8
+					[]any{12, 13},                   // uint8
+					[]any{14, 15},                   // int64
+				},
+			},
+			want: []any{
+				[]uint32{math.MaxUint32, 1},
+				[]uint32{2, 3},
+				[]uint32{4, 5},
+				[]uint32{6, 7},
+				[]uint32{8, 9},
+				[]uint32{10, 11},
+				[]uint32{12, 13},
+				[]uint32{14, 15},
+			},
+			want1: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -115,6 +146,43 @@ func Test_mnist_Exec(t *testing.T) {
 				if math.Abs(float64(test2Ouput[0]-1.9999883)) > 1e-4 {
 					t.Errorf("Name = %s, Exec() got = %v, want %v", tt.name, test2Ouput[0], 1.9999883)
 				}
+			}
+		})
+	}
+}
+
+func TestIntegerInputRange(t *testing.T) {
+	ctx := kctx.WithValue(kctx.Background(), kctx.LoggerKey, conf.Log.WithField("rule", "integerRange"))
+	store, _ := state.CreateStore("integerRange", def.AtMostOnce)
+	fctx := kctx.NewDefaultFuncContext(ctx.WithMeta("integerRange", "test", store), 2)
+	f := &OnnxFunc{}
+	for _, tc := range []struct {
+		name  string
+		input int
+		value any
+	}{
+		{"uint32 overflow", 0, int64(math.MaxUint32) + 1},
+		{"int32 underflow", 1, int64(math.MinInt32) - 1},
+		{"uint64 overflow", 2, float64(1 << 64)},
+		{"int16 overflow", 3, uint32(math.MaxInt16 + 1)},
+		{"uint16 overflow", 4, uint64(math.MaxUint16 + 1)},
+		{"int8 underflow", 5, -129},
+		{"uint8 overflow", 6, 256},
+		{"int64 overflow", 7, uint64(math.MaxInt64) + 1},
+		{"nonfinite", 0, math.NaN()},
+		{"negative unsigned", 0, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []any{"integers"}
+			for i := 0; i < 8; i++ {
+				args = append(args, []any{0, 1})
+			}
+			args[tc.input+1] = []any{0, tc.value}
+			result, ok := f.Exec(fctx, args)
+			err, isError := result.(error)
+			want := fmt.Sprintf("input tensor %d: element 1 is out of range", tc.input)
+			if ok || !isError || !strings.Contains(err.Error(), want) {
+				t.Fatalf("Exec() = (%v, %v), want %q", result, ok, want)
 			}
 		})
 	}
