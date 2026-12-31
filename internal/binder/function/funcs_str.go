@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 	"unicode"
@@ -77,17 +78,22 @@ func registerStrFunc() {
 	builtins["length"] = builtinFunc{
 		fType: ast.FuncTypeScalar,
 		exec: func(ctx api.FunctionContext, args []interface{}) (interface{}, bool) {
-			arg0 := cast.ToStringAlways(args[0])
 			switch v := args[0].(type) {
 			case []interface{}:
 				return len(v), true
 			case map[string]interface{}:
 				return len(v), true
+			case string:
+				return utf8.RuneCountInString(v), true
 			case nil:
 				return 0, true
 			default:
+				rv := reflect.ValueOf(v)
+				if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Map {
+					return rv.Len(), true
+				}
+				return utf8.RuneCountInString(cast.ToStringAlways(v)), true
 			}
-			return utf8.RuneCountInString(arg0), true
 		},
 		val:   ValidateOneArg,
 		check: return0IfHasAnyNil,
