@@ -432,3 +432,39 @@ func TestPadNegativeLength(t *testing.T) {
 		})
 	}
 }
+
+func TestLengthTypedCollections(t *testing.T) {
+	contextLogger := conf.Log.WithField("rule", "testExec")
+	ctx := kctx.WithValue(kctx.Background(), kctx.LoggerKey, contextLogger)
+	tempStore, _ := state.CreateStore("mockRule0", def.AtMostOnce)
+	fctx := kctx.NewDefaultFuncContext(ctx.WithMeta("mockRule0", "test", tempStore), 2)
+	oldBuiltins := builtins
+	defer func() {
+		builtins = oldBuiltins
+	}()
+	builtins = map[string]builtinFunc{}
+	registerStrFunc()
+	f := builtins["length"]
+
+	tests := []struct {
+		name string
+		arg  interface{}
+		want int
+	}{
+		{name: "string runes", arg: "hello世界", want: 7},
+		{name: "any slice", arg: []interface{}{1, 2, 3}, want: 3},
+		{name: "string slice from keys", arg: []string{"alpha", "beta"}, want: 2},
+		{name: "empty string slice", arg: []string{}, want: 0},
+		{name: "int64 slice", arg: []int64{100, 200, 300}, want: 3},
+		{name: "map string string", arg: map[string]string{"k1": "v1", "k2": "v2"}, want: 2},
+		{name: "bytea preserves string rune count", arg: []byte("abc"), want: 3},
+		{name: "nil returns 0", arg: nil, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := f.exec(fctx, []interface{}{tt.arg})
+			require.True(t, ok)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
