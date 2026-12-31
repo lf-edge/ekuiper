@@ -695,3 +695,42 @@ func TestModInvalidSecondArg(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, 1.5, res)
 }
+
+func TestRoundSpecialValuesAndExtremePrecision(t *testing.T) {
+	contextLogger := conf.Log.WithField("rule", "testExec")
+	ctx := kctx.WithValue(kctx.Background(), kctx.LoggerKey, contextLogger)
+	tempStore, _ := state.CreateStore("mockRule0", def.AtMostOnce)
+	fctx := kctx.NewDefaultFuncContext(ctx.WithMeta("mockRule0", "test", tempStore), 2)
+	oldBuiltins := builtins
+	defer func() {
+		builtins = oldBuiltins
+	}()
+	builtins = map[string]builtinFunc{}
+	registerMathFunc()
+
+	f := builtins["round"]
+
+	got, ok := f.exec(fctx, []any{math.Inf(1), 2})
+	require.True(t, ok)
+	require.True(t, math.IsInf(got.(float64), 1), "expected +Inf, got %v", got)
+
+	got, ok = f.exec(fctx, []any{math.Inf(-1), 2})
+	require.True(t, ok)
+	require.True(t, math.IsInf(got.(float64), -1), "expected -Inf, got %v", got)
+
+	got, ok = f.exec(fctx, []any{math.NaN(), 2})
+	require.True(t, ok)
+	require.True(t, math.IsNaN(got.(float64)), "expected NaN, got %v", got)
+
+	got, ok = f.exec(fctx, []any{12345.6, -400})
+	require.True(t, ok)
+	require.Equal(t, 0.0, got)
+
+	got, ok = f.exec(fctx, []any{-12345.6, -400})
+	require.True(t, ok)
+	require.Equal(t, 0.0, got)
+
+	got, ok = f.exec(fctx, []any{1.25, 1000000})
+	require.True(t, ok)
+	require.Equal(t, 1.25, got)
+}
