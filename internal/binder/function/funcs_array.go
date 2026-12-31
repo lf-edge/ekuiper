@@ -756,14 +756,19 @@ func registerArrayFunc() {
 				if arg == nil {
 					continue
 				}
-				v := reflect.ValueOf(arg)
-
-				switch v.Kind() {
-				case reflect.Slice:
-					array := arg.([]interface{})
+				switch array := arg.(type) {
+				case []interface{}:
 					res = append(res, array...)
-				default:
+				case []byte:
 					return errorArrayNotArrayElementError, false
+				default:
+					v := reflect.ValueOf(arg)
+					if v.Kind() != reflect.Slice {
+						return errorArrayNotArrayElementError, false
+					}
+					for i := 0; i < v.Len(); i++ {
+						res = append(res, v.Index(i).Interface())
+					}
 				}
 			}
 
