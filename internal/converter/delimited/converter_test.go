@@ -250,3 +250,146 @@ func TestError(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, errorx.CovnerterErr, errWithCode.Code())
 }
+
+func TestEncodeMapSliceWithFields(t *testing.T) {
+	ctx := mockContext.NewMockContext("test", "op1")
+	tests := []struct {
+		name      string
+		hasHeader bool
+		fields    []string
+		input     []map[string]any
+		expect    string
+	}{
+		{
+			name:   "configured order drops extra keys",
+			fields: []string{"name", "id"},
+			input: []map[string]any{
+				{"id": 1, "name": "alice", "extra": "drop"},
+				{"id": 2, "name": "bob", "extra": "skip"},
+			},
+			expect: "alice:1\nbob:2",
+		},
+		{
+			name:      "configured order with header",
+			hasHeader: true,
+			fields:    []string{"name", "id"},
+			input: []map[string]any{
+				{"id": 1, "name": "alice", "extra": "drop"},
+				{"id": 2, "name": "bob", "extra": "skip"},
+			},
+			expect: "name:id\nalice:1\nbob:2",
+		},
+		{
+			name:   "missing configured field in first row",
+			fields: []string{"name", "id"},
+			input: []map[string]any{
+				{"id": 1},
+				{"id": 2, "name": "bob"},
+			},
+			expect: ":1\nbob:2",
+		},
+		{
+			name:      "missing configured field in first row with header",
+			hasHeader: true,
+			fields:    []string{"name", "id"},
+			input: []map[string]any{
+				{"id": 1},
+				{"id": 2, "name": "bob"},
+			},
+			expect: "name:id\n:1\nbob:2",
+		},
+		{
+			name:      "empty first row preserves configured header and columns",
+			hasHeader: true,
+			fields:    []string{"name", "id"},
+			input: []map[string]any{
+				{},
+				{"id": 2, "name": "bob"},
+			},
+			expect: "name:id\n:\nbob:2",
+		},
+		{
+			name:      "empty slice produces empty output",
+			hasHeader: true,
+			fields:    []string{"name", "id"},
+			input:     []map[string]any{},
+			expect:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := NewConverter(map[string]any{
+				"delimiter": ":",
+				"hasHeader": tt.hasHeader,
+				"fields":    tt.fields,
+			})
+			require.NoError(t, err)
+			got, err := c.Encode(ctx, tt.input)
+			require.NoError(t, err)
+			require.Equal(t, tt.expect, string(got))
+		})
+	}
+
+	t.Run("matches single map parity and repeated calls", func(t *testing.T) {
+		row := map[string]any{"id": 1, "name": "alice", "extra": "drop"}
+		singleConv, err := NewConverter(map[string]any{
+			"delimiter": ":",
+			"fields":    []string{"name", "id"},
+		})
+		require.NoError(t, err)
+		singleBytes, err := singleConv.Encode(ctx, row)
+		require.NoError(t, err)
+
+		batchConv, err := NewConverter(map[string]any{
+			"delimiter": ":",
+			"fields":    []string{"name", "id"},
+		})
+		require.NoError(t, err)
+		batchBytes, err := batchConv.Encode(ctx, []map[string]any{row})
+		require.NoError(t, err)
+		require.Equal(t, string(singleBytes), string(batchBytes))
+
+		secondBytes, err := batchConv.Encode(ctx, []map[string]any{
+			{"id": 2, "name": "bob", "extra": "skip"},
+		})
+		require.NoError(t, err)
+		require.Equal(t, "bob:2", string(secondBytes))
+	})
+
+	t.Run("struct literal with pre-populated Cols", func(t *testing.T) {
+		c := &Converter{
+			Delimiter: ":",
+			Cols:      []string{"name", "id"},
+			HasHeader: true,
+		}
+		got, err := c.Encode(ctx, []map[string]any{
+			{"id": 1, "name": "alice", "extra": "drop"},
+		})
+		require.NoError(t, err)
+		require.Equal(t, "name:id\nalice:1", string(got))
+	})
+}
+
+func TestEncodeMapSliceWithoutFieldsMultipleCalls(t *testing.T) {
+	ctx := mockContext.NewMockContext("test", "op1")
+	c, err := NewConverter(map[string]any{
+		"delimiter": ",",
+		"hasHeader": true,
+	})
+	require.NoError(t, err)
+
+	first, err := c.Encode(ctx, []map[string]any{
+		{"a": "a", "b": 20, "c": "hello"},
+		{"a": "a2"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "a,b,c\na,20,hello\na2,,", string(first))
+
+	second, err := c.Encode(ctx, []map[string]any{
+		{"b": 12},
+		{"a": "a3", "b": 13},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "b\n12\n13", string(second))
+}

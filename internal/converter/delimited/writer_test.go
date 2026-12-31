@@ -111,3 +111,55 @@ func TestWriterFlushOwnership(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, firstSnapshot, first)
 }
+
+func TestWriteBatchWithFields(t *testing.T) {
+	ctx := mockContext.NewMockContext("test", "op1")
+	w, err := NewCsvWriter(ctx, map[string]any{
+		"delimiter": ",",
+		"hasHeader": true,
+		"fields":    []string{"name", "id"},
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, w.New(ctx))
+	require.NoError(t, w.Write(ctx, []map[string]any{
+		{"id": 1, "name": "alice", "extra": "drop"},
+		{"id": 2, "extra": "drop"},
+	}))
+	require.NoError(t, w.Write(ctx, []map[string]any{
+		{"id": 3, "name": "bob", "extra": "skip"},
+	}))
+	got, err := w.Flush(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "name,id\nalice,1\n,2\nbob,3", string(got))
+
+	require.NoError(t, w.New(ctx))
+	require.NoError(t, w.Write(ctx, []map[string]any{
+		{"id": 4, "name": "carol", "extra": "drop"},
+	}))
+	got2, err := w.Flush(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "name,id\ncarol,4", string(got2))
+}
+
+func TestWriteBatchWithoutFieldsMultipleCalls(t *testing.T) {
+	ctx := mockContext.NewMockContext("test", "op1")
+	w, err := NewCsvWriter(ctx, map[string]any{
+		"delimiter": ",",
+		"hasHeader": true,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, w.New(ctx))
+	require.NoError(t, w.Write(ctx, []map[string]any{
+		{"a": "a", "b": 20, "c": "hello"},
+		{"a": "a2"},
+	}))
+	require.NoError(t, w.Write(ctx, []map[string]any{
+		{"b": 12},
+		{"a": "a3", "b": 13},
+	}))
+	got, err := w.Flush(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "a,b,c\na,20,hello\na2,,\n12\n13", string(got))
+}

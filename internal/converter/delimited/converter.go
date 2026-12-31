@@ -31,9 +31,10 @@ import (
 )
 
 type Converter struct {
-	Delimiter string   `json:"delimiter"`
-	Cols      []string `json:"fields"`
-	HasHeader bool     `json:"hasHeader"`
+	Delimiter    string   `json:"delimiter"`
+	Cols         []string `json:"fields"`
+	HasHeader    bool     `json:"hasHeader"`
+	inferredCols bool
 }
 
 func NewConverter(props map[string]any) (message.Converter, error) {
@@ -120,6 +121,10 @@ func (c *Converter) Encode(ctx api.StreamContext, d any) (b []byte, err error) {
 	case []map[string]any:
 		sb := &bytes.Buffer{}
 		var cols []string
+		if len(c.Cols) > 0 && !c.inferredCols {
+			cols = c.Cols
+		}
+		headerWritten := false
 		for i, mm := range m {
 			if i > 0 {
 				sb.WriteString("\n")
@@ -131,14 +136,16 @@ func (c *Converter) Encode(ctx api.StreamContext, d any) (b []byte, err error) {
 				}
 				sort.Strings(keys)
 				cols = keys
-				if len(c.Cols) == 0 {
+				if len(c.Cols) == 0 && len(cols) > 0 {
 					c.Cols = cols
+					c.inferredCols = true
 				}
-				if len(cols) > 0 && c.HasHeader {
-					hb := []byte(strings.Join(cols, c.Delimiter))
-					sb.Write(hb)
-					sb.WriteString("\n")
-				}
+			}
+			if !headerWritten && len(cols) > 0 && c.HasHeader {
+				hb := []byte(strings.Join(cols, c.Delimiter))
+				sb.Write(hb)
+				sb.WriteString("\n")
+				headerWritten = true
 			}
 			for j, v := range cols {
 				if j > 0 {
