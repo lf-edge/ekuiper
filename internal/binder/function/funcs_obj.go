@@ -61,22 +61,39 @@ func registerObjectFunc() {
 	builtins["object"] = builtinFunc{
 		fType: ast.FuncTypeScalar,
 		exec: func(ctx api.FunctionContext, args []interface{}) (interface{}, bool) {
-			keys, ok := args[0].([]interface{})
-			if !ok {
+			var (
+				strKeys []string
+				anyKeys []interface{}
+				keyLen  int
+			)
+			switch ks := args[0].(type) {
+			case []string:
+				strKeys = ks
+				keyLen = len(ks)
+			case []interface{}:
+				anyKeys = ks
+				keyLen = len(ks)
+			default:
 				return fmt.Errorf("first argument should be []string"), false
 			}
-			values, ok := args[1].([]interface{})
+			values, ok := sliceValues(args[1])
 			if !ok {
 				return fmt.Errorf("second argument should be []interface{}"), false
 			}
-			if len(keys) != len(values) {
+			if keyLen != len(values) {
 				return fmt.Errorf("the length of the arguments should be same"), false
 			}
-			if len(keys) == 0 {
+			if keyLen == 0 {
 				return nil, true
 			}
-			m := make(map[string]interface{}, len(keys))
-			for i, k := range keys {
+			m := make(map[string]interface{}, keyLen)
+			if strKeys != nil {
+				for i, key := range strKeys {
+					m[key] = values[i]
+				}
+				return m, true
+			}
+			for i, k := range anyKeys {
 				key, ok := k.(string)
 				if !ok {
 					return fmt.Errorf("first argument should be []string"), false
@@ -365,4 +382,22 @@ func sliceStringContains(s []string, target string) bool {
 		}
 	}
 	return false
+}
+
+func sliceValues(arg interface{}) ([]interface{}, bool) {
+	switch s := arg.(type) {
+	case []interface{}:
+		return s, true
+	case []byte:
+		return nil, false
+	}
+	v := reflect.ValueOf(arg)
+	if !v.IsValid() || v.Kind() != reflect.Slice {
+		return nil, false
+	}
+	res := make([]interface{}, v.Len())
+	for i := 0; i < v.Len(); i++ {
+		res[i] = v.Index(i).Interface()
+	}
+	return res, true
 }

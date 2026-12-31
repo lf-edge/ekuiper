@@ -891,3 +891,57 @@ func TestVal(t *testing.T) {
 		})
 	}
 }
+
+func TestObjectTypedSlices(t *testing.T) {
+	fe := funcExecutor{}
+	contextLogger := conf.Log.WithField("rule", "testExec")
+	ctx := kctx.WithValue(kctx.Background(), kctx.LoggerKey, contextLogger)
+	tempStore, _ := state.CreateStore("mockRule0", def.AtMostOnce)
+	fctx := kctx.NewDefaultFuncContext(ctx.WithMeta("mockRule0", "test", tempStore), 2)
+
+	t.Run("keys_and_values_output", func(t *testing.T) {
+		kRes, ok := fe.ExecWithName([]interface{}{map[string]interface{}{"k1": 10}}, fctx, "keys")
+		require.True(t, ok)
+		vRes, ok := fe.ExecWithName([]interface{}{map[string]interface{}{"k1": 10}}, fctx, "values")
+		require.True(t, ok)
+		got, ok := fe.ExecWithName([]interface{}{kRes, vRes}, fctx, "object")
+		require.True(t, ok)
+		require.Equal(t, map[string]interface{}{"k1": 10}, got)
+	})
+
+	t.Run("string_keys_with_typed_value_slices", func(t *testing.T) {
+		gotInt, ok := fe.ExecWithName([]interface{}{[]string{"a", "b"}, []int{1, 2}}, fctx, "object")
+		require.True(t, ok)
+		require.Equal(t, map[string]interface{}{"a": 1, "b": 2}, gotInt)
+
+		gotStr, ok := fe.ExecWithName([]interface{}{[]string{"x", "y"}, []string{"u", "v"}}, fctx, "object")
+		require.True(t, ok)
+		require.Equal(t, map[string]interface{}{"x": "u", "y": "v"}, gotStr)
+
+		gotAny, ok := fe.ExecWithName([]interface{}{[]interface{}{"k"}, []int64{42}}, fctx, "object")
+		require.True(t, ok)
+		require.Equal(t, map[string]interface{}{"k": int64(42)}, gotAny)
+	})
+
+	t.Run("empty_typed_slices", func(t *testing.T) {
+		got, ok := fe.ExecWithName([]interface{}{[]string{}, []int{}}, fctx, "object")
+		require.True(t, ok)
+		require.Nil(t, got)
+	})
+
+	t.Run("reject_bytea_slices", func(t *testing.T) {
+		got, ok := fe.ExecWithName([]interface{}{[]byte("ab"), []interface{}{1, 2}}, fctx, "object")
+		require.False(t, ok)
+		require.Equal(t, fmt.Errorf("first argument should be []string"), got)
+
+		got, ok = fe.ExecWithName([]interface{}{[]string{"a", "b"}, []byte("12")}, fctx, "object")
+		require.False(t, ok)
+		require.Equal(t, fmt.Errorf("second argument should be []interface{}"), got)
+	})
+
+	t.Run("length_mismatch_with_typed_slices", func(t *testing.T) {
+		got, ok := fe.ExecWithName([]interface{}{[]string{"a", "b"}, []int{1}}, fctx, "object")
+		require.False(t, ok)
+		require.Equal(t, fmt.Errorf("the length of the arguments should be same"), got)
+	})
+}

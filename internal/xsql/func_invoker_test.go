@@ -15,9 +15,11 @@
 package xsql
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lf-edge/ekuiper/v2/internal/binder"
 	"github.com/lf-edge/ekuiper/v2/internal/binder/function"
@@ -36,5 +38,69 @@ func TestInvoke(t *testing.T) {
 	err = validateFuncs("window_start", []ast.Expr{})
 	if err != nil {
 		t.Error(err)
+	}
+}
+
+func TestObjectTypedSlicesSQL(t *testing.T) {
+	require.NoError(t, function.Initialize([]binder.FactoryEntry{}))
+
+	tests := []struct {
+		name    string
+		sql     string
+		msg     Message
+		want    interface{}
+		wantErr string
+	}{
+		{
+			name: "object from keys and values of map",
+			sql:  "SELECT object(keys(a), values(a)) AS res FROM demo",
+			msg: Message{
+				"a": map[string]interface{}{"k": 1},
+			},
+			want: map[string]interface{}{"k": 1},
+		},
+		{
+			name: "object from keys and typed int64 slice",
+			sql:  "SELECT object(keys(a), v) AS res FROM demo",
+			msg: Message{
+				"a": map[string]interface{}{"k": 1},
+				"v": []int64{42},
+			},
+			want: map[string]interface{}{"k": int64(42)},
+		},
+		{
+			name: "reject bytea keys",
+			sql:  `SELECT object(cast("ab", "bytea"), v) AS res FROM demo`,
+			msg: Message{
+				"v": []int64{1, 2},
+			},
+			wantErr: "first argument should be []string",
+		},
+		{
+			name: "reject bytea values",
+			sql:  `SELECT object(keys(a), cast("ab", "bytea")) AS res FROM demo`,
+			msg: Message{
+				"a": map[string]interface{}{"k": 1},
+			},
+			wantErr: "second argument should be []interface{}",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stmt, err := NewParser(strings.NewReader(tt.sql)).Parse()
+			require.NoError(t, err)
+			fv, _ := NewFunctionValuersForOp(nil)
+			tuple := &Tuple{Emitter: "demo", Message: tt.msg}
+			ve := &ValuerEval{Valuer: MultiValuer(tuple, fv)}
+			got := ve.Eval(stmt.Fields[0].Expr)
+			if tt.wantErr != "" {
+				errVal, ok := got.(error)
+				require.True(t, ok, "expected error, got %T(%v)", got, got)
+				assert.Contains(t, errVal.Error(), tt.wantErr)
+				return
+			}
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
