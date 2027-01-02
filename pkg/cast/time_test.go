@@ -363,6 +363,74 @@ func TestPadFractionalSeconds(t *testing.T) {
 	}
 }
 
+func TestParseTimeDeclaredFractionWidth(t *testing.T) {
+	for _, tt := range []struct {
+		input  string
+		format string
+		want   time.Time
+	}{
+		{
+			"2024-06-10T05:00:00.65Z-0700",
+			`yyyy-MM-ddTHH:mm:ssSS\ZXX`,
+			time.Date(2024, 6, 10, 12, 0, 0, 650000000, time.UTC),
+		},
+		{
+			"2024/06/10 05:54:39.6574979 +05:30",
+			"yyyy/MM/dd HH:mm:ssSSSSSSS XXX",
+			time.Date(2024, 6, 10, 0, 24, 39, 657497900, time.UTC),
+		},
+		{
+			"04/07/2024 05:00:00.65",
+			"dd/MM/yyyy HH:mm:ssSS",
+			time.Date(2024, 7, 4, 5, 0, 0, 650000000, GetConfiguredTimeZone()).UTC(),
+		},
+		{
+			"2024-06-10T05:54:39.6Z-0700",
+			`yyyy-MM-ddTHH:mm:ssSSS\ZXX`,
+			time.Date(2024, 6, 10, 12, 54, 39, 600000000, time.UTC),
+		},
+		{
+			"2024-06-10T05:54:39.65Z",
+			"",
+			time.Date(2024, 6, 10, 5, 54, 39, 650000000, time.UTC),
+		},
+	} {
+		got, err := ParseTime(tt.input, tt.format)
+		require.NoError(t, err, tt.input)
+		assert.Equal(t, tt.want, got.UTC(), tt.input)
+	}
+}
+
+func TestParseTimeDeclaredFractionLocation(t *testing.T) {
+	previous := GetConfiguredTimeZone()
+	t.Cleanup(func() { localTimeZone = previous })
+	require.NoError(t, SetTimeZone("Asia/Shanghai"))
+	year, month, day := time.Now().In(localTimeZone).Date()
+
+	for _, tt := range []struct {
+		input, format string
+		want          time.Time
+	}{
+		{"2025-06-04T08:54:00.753Z", `YYYY-MM-ddTHH:mm:ssSSS\Z`, time.Date(2025, 6, 4, 0, 54, 0, 753000000, time.UTC)},
+		{"2025-06-04T08:54:00.7530000Z", `YYYY-MM-ddTHH:mm:ssSSSSSSS\Z`, time.Date(2025, 6, 4, 0, 54, 0, 753000000, time.UTC)},
+		{"2024/06/10 05:00:00.65 +05:30", "yyyy/MM/dd HH:mm:ssSS XXX", time.Date(2024, 6, 9, 23, 30, 0, 650000000, time.UTC)},
+		{"31/12 05:00:00.65 +05:30", "dd/MM HH:mm:ssSS XXX", time.Date(year, 12, 31, 5, 0, 0, 650000000, time.FixedZone("", 5*3600+30*60)).UTC()},
+		{"05:00:00.65 +05:30", "HH:mm:ssSS XXX", time.Date(year, month, day, 5, 0, 0, 650000000, time.FixedZone("", 5*3600+30*60)).UTC()},
+		{"31/12 05:00:00.65", "dd/MM HH:mm:ssSS", time.Date(year, 12, 31, 5, 0, 0, 650000000, localTimeZone).UTC()},
+	} {
+		got, err := ParseTime(tt.input, tt.format)
+		require.NoError(t, err, tt.input)
+		assert.Equal(t, tt.want, got.UTC(), tt.input)
+	}
+}
+
+func TestParseTimeFractionWithoutDate(t *testing.T) {
+	got, err := ParseTime("05:00:00.65", "HH:mm:ssSS")
+	require.NoError(t, err)
+	assert.NotZero(t, got.Year())
+	assert.Equal(t, "05:00:00.650", got.Format("15:04:05.000"))
+}
+
 func TestParseTimeIssue(t *testing.T) {
 	err := SetTimeZone("UTC")
 	require.NoError(t, err)
